@@ -1,9 +1,9 @@
-name: Nightly release
+name: Release
 
-# Каждый день в 21:59 UTC. GitHub может запустить расписание с опозданием на несколько минут — это нормально.
+# Релиз на каждый коммит в master.
 on:
-  schedule:
-    - cron: "59 21 * * *"
+  push:
+    branches: [master]
   workflow_dispatch:
     inputs:
       force:
