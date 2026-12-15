@@ -63,7 +63,7 @@ public static partial class TrayIconRenderer
                 default:
                     text = percent is { } v ? ((int)Math.Floor(Math.Clamp(v, 0, 100))).ToString() : "?";
                     bool three = text.Length >= 3;
-                    (fontName, style, fontPx) = (three ? "Segoe UI Semibold" : "Segoe UI", three ? FontStyle.Regular : FontStyle.Bold, size * (three ? 0.46f : 0.62f));
+                    (fontName, style, fontPx) = ("Segoe UI Semibold", FontStyle.Regular, size * (three ? 0.46f : 0.62f)); // Bold в трее слишком жирный
                     color = IsTaskbarLight() ? Color.Black : Color.White;
                     break;
             }
