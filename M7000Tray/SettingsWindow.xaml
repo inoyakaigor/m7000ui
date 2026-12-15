@@ -136,7 +136,7 @@
 				Grid.Column="0"
 				FontSize="11"
 				FontWeight="SemiBold"
-				Foreground="AntiqueWhite"
+				Foreground="{ThemeResource TextFillColorSecondaryBrush}"
 				Text="{x:Bind AppVersion}" />
 
 			<TextBlock
