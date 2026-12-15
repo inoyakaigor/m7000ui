@@ -19,12 +19,18 @@ public static partial class TrayIconRenderer
     public static TrayBadge ChooseBadge(int? batteryPercent, int unreadSms) =>
         batteryPercent < 10 ? TrayBadge.LowBattery : unreadSms > 0 ? TrayBadge.Envelope : TrayBadge.Percent;
 
-    public static Color ColorFor(double percent) => percent switch
+    /// <summary>Цвет остатка трафика. light — светлый фон (панель задач или окно): тёмные варианты тех же оттенков,
+    /// яркие жёлтый и голубой на светлом почти не видны.</summary>
+    public static Color ColorFor(double percent, bool light = false) => (percent, light) switch
     {
-        >= 90 => Color.FromArgb(0x00, 0xBF, 0xFF), // небесно-голубой
-        >= 40 => Color.FromArgb(0x2E, 0xCC, 0x40), // зелёный
-        >= 10 => Color.FromArgb(0xFF, 0xD7, 0x00), // жёлтый
-        _ => Color.FromArgb(0xFF, 0x3B, 0x30),     // красный
+        ( >= 90, false) => Color.FromArgb(0x00, 0xBF, 0xFF), // небесно-голубой
+        ( >= 90, true) => Color.FromArgb(0x00, 0x7F, 0xC4),
+        ( >= 40, false) => Color.FromArgb(0x2E, 0xCC, 0x40), // зелёный
+        ( >= 40, true) => Color.FromArgb(0x1E, 0x8E, 0x2C),
+        ( >= 10, false) => Color.FromArgb(0xFF, 0xD7, 0x00), // жёлтый
+        ( >= 10, true) => Color.FromArgb(0xC2, 0x8C, 0x00),
+        (_, false) => Color.FromArgb(0xFF, 0x3B, 0x30),      // красный
+        (_, true) => Color.FromArgb(0xD0, 0x24, 0x1C),
     };
 
     /// <summary>percent = остаток трафика 0..100; null — данных ещё нет, идёт загрузка (серое кольцо и «?»).</summary>
@@ -41,7 +47,7 @@ public static partial class TrayIconRenderer
             var rect = new RectangleF(stroke / 2, stroke / 2, size - stroke, size - stroke);
             if (percent is { } p)
             {
-                using var pen = new Pen(ColorFor(p), stroke);
+                using var pen = new Pen(ColorFor(p, IsTaskbarLight()), stroke);
                 float sweep = (float)(Math.Clamp(p, 0, 100) * 3.6);
                 if (sweep > 0) g.DrawArc(pen, rect, -90, sweep); // от 12 часов по часовой
             }
@@ -55,7 +61,7 @@ public static partial class TrayIconRenderer
             switch (badge)
             {
                 case TrayBadge.LowBattery:
-                    (text, fontName, style, fontPx, color) = (Glyphs.Battery(batteryPercent, charging), "Segoe Fluent Icons", FontStyle.Regular, size * 0.62f, ColorFor(0));
+                    (text, fontName, style, fontPx, color) = (Glyphs.Battery(batteryPercent, charging), "Segoe Fluent Icons", FontStyle.Regular, size * 0.62f, ColorFor(0, IsTaskbarLight()));
                     break;
                 case TrayBadge.Envelope:
                     (text, fontName, style, fontPx, color) = ("\uE715", "Segoe Fluent Icons", FontStyle.Regular, size * 0.6f, Gold); // закрытый конверт
@@ -114,6 +120,9 @@ public static partial class TrayIconRenderer
         using var brush = new SolidBrush(Color.White);
         g.FillPath(brush, path);
     }
+
+    public static bool IsAppsLight() =>
+        Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "AppsUseLightTheme", 0) is 1;
 
     static bool IsTaskbarLight() =>
         Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "SystemUsesLightTheme", 0) is 1;

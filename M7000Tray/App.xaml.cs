@@ -316,6 +316,8 @@ public partial class App : Application
         Debug.Assert(TrayIconRenderer.ColorFor(39.99) == TrayIconRenderer.ColorFor(10));
         Debug.Assert(TrayIconRenderer.ColorFor(9.99) == TrayIconRenderer.ColorFor(0));
         Debug.Assert(TrayIconRenderer.ColorFor(90) != TrayIconRenderer.ColorFor(89.99));
+        Debug.Assert(TrayIconRenderer.ColorFor(39.99, light: true) == TrayIconRenderer.ColorFor(10, light: true));
+        Debug.Assert(TrayIconRenderer.ColorFor(50, light: true) != TrayIconRenderer.ColorFor(50));
 
         Debug.Assert(Settings.RouterDelta(null, 500) == 0);        // первый опрос — только база
         Debug.Assert(Settings.RouterDelta(100, 150) == 50);

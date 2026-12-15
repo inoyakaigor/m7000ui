@@ -136,7 +136,7 @@ public sealed partial class SettingsWindow : Window
         if (percent is { } p)
         {
             StatusBar.Value = p;
-            var c = TrayIconRenderer.ColorFor(p);
+            var c = TrayIconRenderer.ColorFor(p, TrayIconRenderer.IsAppsLight()); // фон окна — по теме приложений
             StatusBar.Foreground = new SolidColorBrush(Windows.UI.Color.FromArgb(c.A, c.R, c.G, c.B));
         }
         FitToContent();
