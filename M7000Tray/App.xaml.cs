@@ -101,6 +101,14 @@ public partial class App : Application
         _networkTimer.Tick += (_, _) => _ = PollAsync();
         var netUi = DispatcherQueue.GetForCurrentThread();
         System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged += (sender, e) => netUi.TryEnqueue(() => { _networkTimer.Stop(); _networkTimer.Start(); });
+
+        // Смена светлой/тёмной темы Windows: цвет цифр в трее зависит от цвета панели задач — перерисовать сразу,
+        // а не на следующем опросе (на паузе или без сети его может не быть долго).
+        Microsoft.Win32.SystemEvents.UserPreferenceChanged += (sender, e) =>
+        {
+            if (e.Category == Microsoft.Win32.UserPreferenceCategory.General)
+                netUi.TryEnqueue(() => UpdateTray(_percentLeft, _warning));
+        };
         _ = PollAsync();
     }
 
