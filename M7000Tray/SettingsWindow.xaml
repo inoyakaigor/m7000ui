@@ -115,7 +115,12 @@
 				Content="Пакет продлён"
 				ToolTipService.ToolTip="Осталось = лимит пакета" />
 		</Grid>
-		<CheckBox x:Name="AutoStartInput" Content="Запускать вместе с Windows" />
+		<!--  Переключатель, а не CheckBox: у CheckBox анимация галочки иногда застревает и выглядит как «–»  -->
+		<ToggleSwitch
+			x:Name="AutoStartInput"
+			Header="Запускать вместе с Windows"
+			OffContent="Выкл."
+			OnContent="Вкл." />
 		<Button
 			HorizontalAlignment="Right"
 			Click="Save_Click"

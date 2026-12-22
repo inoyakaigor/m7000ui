@@ -29,7 +29,7 @@ public sealed partial class SettingsWindow : Window
         PasswordInput.Password = settings.Password;
         LimitInput.Value = _shownLimit = settings.LimitGb;
         RemainingInput.Value = _shownRemaining = CurrentRemainingGb();
-        AutoStartInput.IsChecked = settings.AutoStart;
+        AutoStartInput.IsOn = settings.AutoStart;
 
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "M7000.ico"));
 
@@ -186,7 +186,7 @@ public sealed partial class SettingsWindow : Window
             // Тогда «израсходовано» отрицательное, а процент в трее и в окне упирается в 100%.
             _settings.UsedBytes = (limit - remaining) * Settings.BytesPerGb;
         _settings.LimitGb = limit;
-        _settings.AutoStart = AutoStartInput.IsChecked == true;
+        _settings.AutoStart = AutoStartInput.IsOn;
         _settings.Save();
         _settings.ApplyAutoStart();
         Close();
