@@ -15,7 +15,7 @@ The application runs in the system tray. Once a minute it logs in to the TP-Link
 
 ## Installation
 
-Ready builds are in [Releases](https://github.com/inoyakaigor/m7000ui/releases) — take the [latest release](https://github.com/inoyakaigor/m7000ui/releases/latest). A new release is built automatically once a day if the code has changed.
+Ready builds are in [Releases](https://github.com/inoyakaigor/m7000ui/releases) — take the [latest release](https://github.com/inoyakaigor/m7000ui/releases/latest). A new release is built automatically after every commit to `master`.
 
 Each release has two files:
 
@@ -76,7 +76,7 @@ Only a tray icon appears — the app has no main window; settings open from the 
 
 ## Publishing
 
-Releases are built by GitHub Actions (`.github/workflows/release.yml`): every day at 21:59 UTC if there are commits since the last release, and by hand with "Run workflow" on the Actions tab. The installer is built from `installer/M7000.iss` (Inno Setup). Below is how to build the same locally.
+Releases are built by GitHub Actions (`.github/workflows/release.yml`): on every commit to `master` and by hand with "Run workflow" on the Actions tab. The installer is built from `installer/M7000.iss` (Inno Setup). Below is how to build the same locally.
 
 ```bash
 dotnet publish M7000Tray/M7000Tray.csproj -c Release -r win-x64 -p:Platform=x64 --self-contained true -o publish

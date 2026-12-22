@@ -16,7 +16,7 @@
 
 ## Установка
 
-Готовые сборки лежат в разделе [Releases](https://github.com/inoyakaigor/m7000ui/releases) — берите [последний релиз](https://github.com/inoyakaigor/m7000ui/releases/latest). Новый релиз собирается автоматически раз в сутки, если в коде были изменения.
+Готовые сборки лежат в разделе [Releases](https://github.com/inoyakaigor/m7000ui/releases) — берите [последний релиз](https://github.com/inoyakaigor/m7000ui/releases/latest). Новый релиз собирается автоматически после каждого коммита в `master`.
 
 В каждом релизе два файла:
 
@@ -77,7 +77,7 @@ dotnet run -p:Platform=x64
 
 ## Публикация
 
-Релизы собирает GitHub Actions (`.github/workflows/release.yml`): каждый день в 21:59 UTC, если с прошлого релиза были коммиты, и вручную кнопкой «Run workflow» на вкладке Actions. Установщик собирается из `installer/M7000.iss` (Inno Setup). Ниже — как собрать то же самое локально.
+Релизы собирает GitHub Actions (`.github/workflows/release.yml`): на каждый коммит в `master` и вручную кнопкой «Run workflow» на вкладке Actions. Установщик собирается из `installer/M7000.iss` (Inno Setup). Ниже — как собрать то же самое локально.
 
 ```bash
 dotnet publish M7000Tray/M7000Tray.csproj -c Release -r win-x64 -p:Platform=x64 --self-contained true -o publish
