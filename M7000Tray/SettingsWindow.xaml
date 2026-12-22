@@ -116,11 +116,23 @@
 				ToolTipService.ToolTip="Осталось = лимит пакета" />
 		</Grid>
 		<!--  Переключатель, а не CheckBox: у CheckBox анимация галочки иногда застревает и выглядит как «–»  -->
-		<ToggleSwitch
-			x:Name="AutoStartInput"
-			Header="Запускать вместе с Windows"
-			OffContent="Выкл."
-			OnContent="Вкл." />
+		<Grid>
+			<Grid.ColumnDefinitions>
+				<ColumnDefinition Width="*" />
+				<ColumnDefinition Width="Auto" />
+			</Grid.ColumnDefinitions>
+			<TextBlock VerticalAlignment="Center" Text="Запускать при старте системы" />
+			<!--  Без подписей и MinWidth=0, а Margin -12 справа: шаблон ToggleSwitch оставляет за ползунком 12px пустоты, без компенсации он не встаёт вровень с полями  -->
+			<ToggleSwitch
+				x:Name="AutoStartInput"
+				Grid.Column="1"
+				Margin="0,0,-12,0"
+				HorizontalAlignment="Right"
+				MinWidth="0"
+				AutomationProperties.Name="Запускать при старте системы"
+				OffContent=""
+				OnContent="" />
+		</Grid>
 		<Button
 			HorizontalAlignment="Right"
 			Click="Save_Click"
