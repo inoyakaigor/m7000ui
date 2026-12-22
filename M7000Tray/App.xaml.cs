@@ -54,7 +54,7 @@ public partial class App : Application
         // Кнопка «Пометить прочитанным»: событие приходит не в UI-потоке.
         var ui = DispatcherQueue.GetForCurrentThread();
         AppNotificationManager.Default.NotificationInvoked += (sender, e) => ui.TryEnqueue(() => _ = HandleNotificationAsync(e.Arguments));
-        AppNotificationManager.Default.Register("M7000", AppIconUri); // иконка приложения в заголовке, конверт — в самом уведомлении
+        AppNotificationManager.Default.Register("M7000 UI", AppIconUri); // иконка приложения в заголовке, конверт — в самом уведомлении
 
         var menu = new MenuFlyout();
         menu.Items.Add(MenuItem("Настройки", OpenSettings));

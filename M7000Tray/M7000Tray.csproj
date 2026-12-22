@@ -14,6 +14,10 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <ApplicationIcon>Assets\M7000.ico</ApplicationIcon>
+    <!-- Видимое имя: описание exe (его показывают «Пуск», диспетчер задач, «Открыть с помощью»). Файл остаётся M7000Tray.exe. -->
+    <AssemblyTitle>M7000 UI</AssemblyTitle>
+    <Product>M7000 UI</Product>
+    <Company>Igor «InoY» Zviagintsev</Company>
     <!-- Версия по дате сборки: yy.M.d.HHmm (HHmm = минуты суток, растёт в течение дня) -->
     <Version>$([System.DateTime]::Now.ToString('yy.M.d')).$([System.DateTime]::Now.ToString('HHmm'))</Version>
   </PropertyGroup>
