@@ -228,7 +228,8 @@ public class TPLinkProtocol
             byte[] base64Bytes = Convert.FromBase64String(trimmed);
             string decoded = Encoding.UTF8.GetString(base64Bytes);
 
-            if (decoded.StartsWith("{") || decoded.StartsWith("["))
+            // Первого символа мало: шифртекст сам начинается с '{' или '[' примерно в 1% ответов.
+            if (IsJson(decoded))
             {
                 // Console.WriteLine($"[DEBUG][DECRYPT] Response was base64-wrapped JSON, decoded successfully: {decoded.Substring(0, Math.Min(80, decoded.Length))}");
                 return decoded;
@@ -290,6 +291,13 @@ public class TPLinkProtocol
             }
             return zeroIvResult;
         }
+    }
+
+    private static bool IsJson(string text)
+    {
+        if (!text.StartsWith('{') && !text.StartsWith('[')) return false;
+        try { using var doc = JsonDocument.Parse(text); return true; }
+        catch (JsonException) { return false; }
     }
 
     private string EncryptAesToBase64(string jsonData, out int cipherLength)
