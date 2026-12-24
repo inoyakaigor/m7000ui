@@ -33,7 +33,7 @@ To update, run the installer of the new version over the old one: settings are k
 
 ## Requirements
 
-- **OS:** Windows 10 19041 (20H2) or later
+- **OS:** Windows 10 19041 (20H2) or later. Icons come from Segoe Fluent Icons (Windows 11) or from the built-in Segoe MDL2 Assets on Windows 10
 - **.NET 10.0 SDK** — to build
 - **Windows App Runtime 2.0** — must be installed on the system. The app does not bundle the Windows App SDK: in self-contained mode SDK 2.0 crashes when it registers notifications (it cannot find `Microsoft.WindowsAppRuntime.Insights.Resource.dll`).
 
@@ -101,7 +101,7 @@ dotnet publish M7000Tray/M7000Tray.csproj -c Release -r win-x64 -p:Platform=x64 
 
    - Inside the ring the icon shows one of three things, by priority — when several conditions are true, the upper one wins:
      1. a red battery when the router battery is below 10% (most important: the router will turn off soon);
-     2. a gold envelope when there are unread SMS; it goes away when the SMS is marked read;
+     2. a gold envelope when there are unread SMS; it goes away when the SMS is marked read (at once during a pause; the router gets the request after it);
      3. the remaining percent — everything is fine.
    - Pause is not a separate state but an overlay: while polling is paused, a white pause sign in the bottom right corner is drawn on top of any of the three.
    - A gray ring with "?" means no data yet (the first seconds after start).
@@ -111,7 +111,7 @@ dotnet publish M7000Tray/M7000Tray.csproj -c Release -r win-x64 -p:Platform=x64 
    - Left click opens the router admin page `http://192.168.0.1/login.html` and pauses polling for 5 minutes — otherwise the app poll would log you out of the admin page.
    - Right click opens the menu: «Настройки» (settings), «Обновить» (refresh), «Не обновлять» (pause for 5/10/20 minutes), «Выход» (exit).
 6. **New SMS** — a Windows notification with the text and a «Пометить прочитанным» (mark as read) button. The button also works when the app is closed: Windows starts it.
-7. **Wrong password** — only when the router clearly answers "wrong password" (`result 1`); if the login response cannot be read, login is retried in a new session. Polling stops until the password is saved again or «Обновить» (refresh) is pressed in the menu. After 10 failed logins the router blocks login for 2 hours, so the app does not retry.
+7. **Login refused** — the router answers "wrong password" (`result 1`) or another error code; if the login response cannot be read, login is retried in a new session. Polling stops until the password is saved again or «Обновить» (refresh) is pressed in the menu. After 10 failed logins the router blocks login for 2 hours, so the app does not retry.
 8. **Auto-start** is on by default (`HKCU\Software\Microsoft\Windows\CurrentVersion\Run`) and can be turned off with a checkbox in the settings window.
 
 ## Package limit and remaining traffic
@@ -126,7 +126,7 @@ While the limit or remaining fields are edited and not saved, the line above the
 
 ## Settings
 
-Stored in `%APPDATA%\Igor Zviagintsev\M7000\settings.ini`. You can edit the file by hand: the app picks up the change on the next poll.
+Stored in `%APPDATA%\Igor Zviagintsev\M7000\settings.ini`. You can edit the file by hand: the app picks up the change on the next poll. Both a point and a comma work as the decimal separator. If a value is not clear, the old one stays and `crash.log` gets a record.
 
 | Parameter | Description |
 |---|---|
@@ -134,7 +134,7 @@ Stored in `%APPDATA%\Igor Zviagintsev\M7000\settings.ini`. You can edit the file
 | `LimitGb` | Package limit, GB |
 | `UsedBytes` | Used from the package, bytes (counted by the app) |
 | `LastRouterTotal` | Last router traffic counter value, bytes |
-| `RouterMac` | MAC of your router — remembered on the first successful poll, reset when a new password is saved |
+| `RouterMac` | MAC of your router — remembered on the first successful poll and again after a password change. You can type it with or without colons |
 | `LastSmsTime` | Time of the last SMS that was already notified |
 | `AutoStart` | Start with Windows (`True`/`False`) |
 
@@ -148,7 +148,7 @@ The router address is fixed in code: `192.168.0.1` (`RouterClient.RouterUrl`).
 | Yellow triangle in the tray | Hover the icon — the tooltip shows the reason; the full stack is in `crash.log` |
 | «Роутер отклонил пароль» (password rejected) | The router answered "wrong password" (`result 1`). Check the password in the admin page and save it again in the settings window, or press «Обновить» (refresh) in the menu — that is one login attempt. If login is blocked, wait 2 hours |
 | «Нет связи с роутером» (no connection) | The PC must be on the router network; the address is `192.168.0.1`. Network failures are not written to `crash.log` |
-| «Другая сеть — роутер M7000 не найден» on your own network | The router was replaced or reset: save the password again in the settings window or delete `RouterMac` from `settings.ini` — the app remembers the new MAC |
+| «Другая сеть — роутер M7000 не найден» on your own network | You replaced the router: open settings and press «Это мой новый роутер — привязаться» (this is my new router). The app logs in to it with the saved password and remembers its MAC |
 | No icon in the tray | Windows may have moved it to hidden icons (^) — drag it to the taskbar |
 
 ## Acknowledgements

@@ -14,6 +14,10 @@ public static partial class TrayIconRenderer
     /// <summary>Размер иконки трея в пикселях для текущего DPI (16 px при 100%).</summary>
     public static int IconSize => 16 * (int)GetDpiForSystem() / 96;
 
+    // Segoe Fluent Icons есть только в Windows 11. В Windows 10 те же коды — в Segoe MDL2 Assets.
+    static readonly string IconFont =
+        FontFamily.Families.Any(f => f.Name == "Segoe Fluent Icons") ? "Segoe Fluent Icons" : "Segoe MDL2 Assets";
+
     public static readonly Color Gold = Color.FromArgb(0xD2, 0xB0, 0x01); // как значок роуминга в окне настроек
 
     public static TrayBadge ChooseBadge(int? batteryPercent, int unreadSms) =>
@@ -61,10 +65,10 @@ public static partial class TrayIconRenderer
             switch (badge)
             {
                 case TrayBadge.LowBattery:
-                    (text, fontName, style, fontPx, color) = (Glyphs.Battery(batteryPercent, charging), "Segoe Fluent Icons", FontStyle.Regular, size * 0.62f, ColorFor(0, IsTaskbarLight()));
+                    (text, fontName, style, fontPx, color) = (Glyphs.Battery(batteryPercent, charging), IconFont, FontStyle.Regular, size * 0.62f, ColorFor(0, IsTaskbarLight()));
                     break;
                 case TrayBadge.Envelope:
-                    (text, fontName, style, fontPx, color) = ("\uE715", "Segoe Fluent Icons", FontStyle.Regular, size * 0.6f, Gold); // закрытый конверт
+                    (text, fontName, style, fontPx, color) = ("\uE715", IconFont, FontStyle.Regular, size * 0.6f, Gold); // закрытый конверт
                     break;
                 default:
                     text = percent is { } v ? ((int)Math.Floor(Math.Clamp(v, 0, 100))).ToString() : "?";
@@ -104,7 +108,7 @@ public static partial class TrayIconRenderer
     /// Шрифт в 1,5 раза больше иконки, иначе пауза в трее — пара пикселей; подложка — чёрная, альфа 50%.</summary>
     static void DrawPauseOverlay(Graphics g, int size)
     {
-        using var family = new FontFamily("Segoe Fluent Icons");
+        using var family = new FontFamily(IconFont);
         using var path = new GraphicsPath();
         path.AddString("\uF175", family, (int)FontStyle.Regular, size * 1.5f, PointF.Empty, StringFormat.GenericTypographic);
         var b = path.GetBounds();

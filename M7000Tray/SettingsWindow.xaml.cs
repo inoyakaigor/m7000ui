@@ -9,7 +9,8 @@ namespace M7000Tray;
 public sealed partial class SettingsWindow : Window
 {
     readonly Settings _settings;
-    readonly Action _onSaved;
+    readonly Action<bool> _onSaved;
+    readonly Action _onNewRouter;
     // Что окно само подставило в поля. Отличается от введённого — значит, пользователь правил, и опрос поле не трогает.
     double _shownLimit, _shownRemaining;
 
@@ -20,11 +21,12 @@ public sealed partial class SettingsWindow : Window
     double? _percentLeft;
     bool _error;
 
-    public SettingsWindow(Settings settings, Action onSaved)
+    public SettingsWindow(Settings settings, Action<bool> onSaved, Action onNewRouter)
     {
         InitializeComponent();
         _settings = settings;
         _onSaved = onSaved;
+        _onNewRouter = onNewRouter;
 
         PasswordInput.Password = settings.Password;
         LimitInput.Value = _shownLimit = settings.LimitGb;
@@ -79,11 +81,13 @@ public sealed partial class SettingsWindow : Window
         double widthDip = Math.Clamp(Math.Ceiling(root.DesiredSize.Width), MinWidthDip, MaxWidthDip);
 
         root.Measure(new Windows.Foundation.Size(widthDip, double.PositiveInfinity));
-        var size = new Windows.Graphics.SizeInt32((int)Math.Ceiling(widthDip * s), (int)Math.Ceiling(root.DesiredSize.Height * s));
+        // Не выше рабочей области: иначе заголовок уедет за верхний край экрана. Лишнее прокрутит ScrollViewer.
+        var area = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary).WorkArea;
+        int maxHeight = area.Height - 24 - (AppWindow.Size.Height - AppWindow.ClientSize.Height);
+        var size = new Windows.Graphics.SizeInt32((int)Math.Ceiling(widthDip * s), Math.Min(maxHeight, (int)Math.Ceiling(root.DesiredSize.Height * s)));
         if (size.Width == AppWindow.ClientSize.Width && size.Height == AppWindow.ClientSize.Height) return;
 
         AppWindow.ResizeClient(size);
-        var area = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary).WorkArea;
         var outer = AppWindow.Size;
         AppWindow.Move(new Windows.Graphics.PointInt32(area.X + area.Width - outer.Width - 12, area.Y + area.Height - outer.Height - 12));
     }
@@ -99,11 +103,16 @@ public sealed partial class SettingsWindow : Window
     double CurrentRemainingGb() => Math.Round(Math.Max(0, _settings.LimitGb - _settings.UsedBytes / Settings.BytesPerGb), 2);
 
     /// <summary>Свежие данные после опроса/сохранения. percentLeft == null — данных ещё не было.</summary>
-    public void Refresh(string status, double? percentLeft, bool error, RouterSnapshot? snap)
+    public void Refresh(string status, double? percentLeft, bool error, RouterSnapshot? snap, bool foreignRouter)
     {
         (_status, _percentLeft, _error) = (status, percentLeft, error);
         SimText.Text = string.IsNullOrEmpty(snap?.SimNumber) ? "Номер SIM: —" : snap.SimNumber;
 
+        NewRouterButton.Visibility = foreignRouter ? Visibility.Visible : Visibility.Collapsed;
+
+        // До первого ответа роутера показывать нечего — в XAML шапка скрыта.
+        RouterHeader.Visibility = snap is null ? Visibility.Collapsed : Visibility.Visible;
+        BatteryLevel.Visibility = snap?.BatteryPercent is null ? Visibility.Collapsed : Visibility.Visible;
         if (snap?.BatteryPercent is { } battery)
         {
             BatteryLevel.Glyph = Glyphs.Battery(battery, snap.Charging);
@@ -170,26 +179,34 @@ public sealed partial class SettingsWindow : Window
         return null;
     }
 
+    void NewRouter_Click(object sender, RoutedEventArgs e) => _onNewRouter();
+
     void Renew_Click(object sender, RoutedEventArgs e) => RemainingInput.Value = ReadNumber(LimitInput);
 
     void Save_Click(object sender, RoutedEventArgs e)
     {
-        // Новый пароль — возможно, новый роутер: забываем MAC, при следующем опросе запомним заново.
-        if (PasswordInput.Password != _settings.Password) _settings.RouterMac = null;
+        // Новый пароль — возможно, новый роутер: следующий опрос примет его MAC.
+        bool passwordChanged = PasswordInput.Password != _settings.Password;
+        if (passwordChanged) _settings.AcceptNewRouter = true;
         _settings.Password = PasswordInput.Password;
         double limitIn = ReadNumber(LimitInput), remainingIn = ReadNumber(RemainingInput);
         double limit = !double.IsNaN(limitIn) && limitIn > 0 ? limitIn : _shownLimit;
         double remaining = double.IsNaN(remainingIn) || remainingIn < 0 ? _shownRemaining : remainingIn;
         // Трогаем счётчик, только если пользователь что-то поменял, — иначе не теряем трафик, набежавший пока окно открыто.
-        if (limit != _shownLimit || remaining != _shownRemaining)
+        bool trafficChanged = limit != _shownLimit || remaining != _shownRemaining;
+        if (trafficChanged)
+        {
             // Без Math.Max(0, …): после продления остаток бывает больше лимита (перенос с прошлого пакета, 25,39 из 25).
             // Тогда «израсходовано» отрицательное, а процент в трее и в окне упирается в 100%.
             _settings.UsedBytes = (limit - remaining) * Settings.BytesPerGb;
+            // Введённый остаток уже учитывает всё, что утекло до этой минуты: следующий опрос только возьмёт новую базу.
+            _settings.LastRouterTotal = null;
+        }
         _settings.LimitGb = limit;
         _settings.AutoStart = AutoStartInput.IsOn;
         _settings.Save();
         _settings.ApplyAutoStart();
         Close();
-        _onSaved();
+        _onSaved(passwordChanged || trafficChanged);
     }
 }

@@ -17,9 +17,11 @@ public sealed class Settings
     public double UsedBytes { get; set; }
     // Последнее увиденное значение totalStatistics роутера — база для следующего приращения.
     public double? LastRouterTotal { get; set; }
-    // MAC нашего роутера (без разделителей, заглавными). Запоминается при первом успешном опросе;
+    // MAC нашего роутера из ARP (без разделителей, заглавными). Запоминается при первом успешном опросе;
     // в сети, где у 192.168.0.1 другой MAC, приложение не логинится.
     public string? RouterMac { get; set; }
+    // Пользователь сменил пароль или сказал, что роутер новый: следующий опрос примет любой MAC. В файл не пишется.
+    public bool AcceptNewRouter { get; set; }
 
     public const double BytesPerGb = 1024d * 1024 * 1024; // роутер считает в ГиБ
 
@@ -63,42 +65,56 @@ public sealed class Settings
     public static Settings Load()
     {
         var s = new Settings();
-        if (!File.Exists(FilePath)) return s;
-        s._fileTime = File.GetLastWriteTimeUtc(FilePath);
+        if (File.Exists(FilePath)) s.ReadFile();
+        return s;
+    }
 
-        // Плоский ini: key=value, секции и комментарии (; #) игнорируются.
-        foreach (var line in File.ReadAllLines(FilePath))
+    void ReadFile()
+    {
+        var time = File.GetLastWriteTimeUtc(FilePath);
+        Apply(File.ReadAllLines(FilePath));
+        _fileTime = time;
+    }
+
+    /// <summary>Плоский ini: key=value, секции и комментарии (; #) игнорируются. Непонятное значение не сбрасывает настройку —
+    /// остаётся прежнее, а в crash.log появляется запись.</summary>
+    internal void Apply(IEnumerable<string> lines)
+    {
+        foreach (var line in lines)
         {
             int eq = line.IndexOf('=');
             if (eq <= 0 || line.StartsWith(';') || line.StartsWith('#')) continue;
             string key = line[..eq].Trim(), value = line[(eq + 1)..].Trim();
             switch (key)
             {
-                case nameof(PasswordProtected): s.PasswordProtected = value.Length > 0 ? value : null; break;
-                case nameof(LimitGb) when double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var gb) && gb > 0: s.LimitGb = gb; break;
-                case nameof(LastSmsTime): s.LastSmsTime = value.Length > 0 ? value : null; break;
-                case nameof(AutoStart) when bool.TryParse(value, out var on): s.AutoStart = on; break;
-                case nameof(UsedBytes) when double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var used): s.UsedBytes = used; break;
-                case nameof(RouterMac): s.RouterMac = value.Length > 0 ? value : null; break;
-                case nameof(LastRouterTotal) when double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var total): s.LastRouterTotal = total; break;
+                case nameof(PasswordProtected): PasswordProtected = value.Length > 0 ? value : null; break;
+                case nameof(LimitGb) when ParseNumber(value) is > 0 and var gb: LimitGb = gb; break;
+                case nameof(LastSmsTime): LastSmsTime = value.Length > 0 ? value : null; break;
+                case nameof(AutoStart) when bool.TryParse(value, out var on): AutoStart = on; break;
+                case nameof(UsedBytes) when ParseNumber(value) is { } used: UsedBytes = used; break;
+                case nameof(RouterMac) when value.Length == 0: RouterMac = null; break;
+                case nameof(RouterMac) when RouterClient.NormalizeMac(value) is { Length: 12 } mac: RouterMac = mac; break;
+                case nameof(LastRouterTotal) when value.Length == 0: LastRouterTotal = null; break;
+                case nameof(LastRouterTotal) when ParseNumber(value) is { } total: LastRouterTotal = total; break;
+                case nameof(LimitGb) or nameof(AutoStart) or nameof(UsedBytes) or nameof(RouterMac) or nameof(LastRouterTotal):
+                    LogCrash($"settings.ini: непонятное значение {key}={value}, оставлено прежнее");
+                    break;
             }
         }
-        return s;
+    }
+
+    /// <summary>Число, как его пишут руками: «25.5», «25,5», «5 000 000». null — не число.</summary>
+    internal static double? ParseNumber(string value)
+    {
+        string s = string.Concat(value.Where(c => !char.IsWhiteSpace(c))).Replace(',', '.');
+        return double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) && double.IsFinite(d) ? d : null;
     }
 
     /// <summary>Перечитывает ini, если его изменили снаружи. Объект остаётся тем же — на него ссылаются App и окно.</summary>
     public bool ReloadIfChanged()
     {
         if (!File.Exists(FilePath) || File.GetLastWriteTimeUtc(FilePath) == _fileTime) return false;
-        var f = Load();
-        PasswordProtected = f.PasswordProtected;
-        LimitGb = f.LimitGb;
-        LastSmsTime = f.LastSmsTime;
-        AutoStart = f.AutoStart;
-        UsedBytes = f.UsedBytes;
-        LastRouterTotal = f.LastRouterTotal;
-        RouterMac = f.RouterMac;
-        _fileTime = f._fileTime;
+        ReadFile();
         return true;
     }
 

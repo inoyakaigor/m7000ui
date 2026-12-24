@@ -31,6 +31,9 @@ public partial class App : Application
     double? _percentLeft; // последний известный остаток, %
     bool _warning;
     DateTime _pausedUntil; // «Не обновлять N минут» из меню трея
+    string? _arpMac; // MAC устройства на 192.168.0.1 по последней проверке
+    bool _foreignRouter; // на 192.168.0.1 отвечает не наш роутер — окно предложит привязаться к нему
+    readonly HashSet<int> _markAfterPause = []; // «прочитано», нажатое на паузе: запрос выкинул бы из админки
 
     public App()
     {
@@ -139,9 +142,22 @@ public partial class App : Application
         {
             if (!await IsOurRouterAsync()) return;
 
+            foreach (int index in _markAfterPause.ToArray())
+            {
+                _markAfterPause.Remove(index);
+                await Task.Run(() => RouterClient.MarkReadAsync(_settings.Password, index));
+            }
+
+            string? mac = _arpMac;
             var snap = await Task.Run(() => RouterClient.PollAsync(_settings.Password));
             _lastSnap = snap;
-            if (_settings.RouterMac is null && snap.RouterMac is not null) _settings.RouterMac = snap.RouterMac; // запомнили свой роутер
+            if (_settings.RouterMac != mac)
+            {
+                // Запомнили свой роутер. Счётчик у него свой — с прошлым значением его сравнивать нельзя.
+                _settings.RouterMac = mac;
+                _settings.LastRouterTotal = null;
+            }
+            _settings.AcceptNewRouter = false;
 
             _settings.UsedBytes += Settings.RouterDelta(_settings.LastRouterTotal, snap.RouterTotalBytes);
             _settings.LastRouterTotal = snap.RouterTotalBytes;
@@ -161,7 +177,7 @@ public partial class App : Application
         {
             _loginRejected = true;
             Settings.LogCrash(ex); // редкое и важное событие — пусть будет видно, когда это случилось
-            _status = "Роутер отклонил пароль. Опрос остановлен — проверьте пароль в настройках или нажмите «Обновить»";
+            _status = $"{ex.Message}. Опрос остановлен — проверьте пароль в настройках или нажмите «Обновить»";
             UpdateTray(null, warning: true);
         }
         catch (Exception ex) when (RouterClient.IsNetworkError(ex))
@@ -184,6 +200,7 @@ public partial class App : Application
     /// </summary>
     async Task<bool> IsOurRouterAsync()
     {
+        _foreignRouter = false;
         var link = RouterClient.GetLinkState();
         if (link != LinkState.RouterSubnet)
             return ShowAppIcon(link == LinkState.NoNetwork ? "Компьютер не подключён к сети" : "Другая сеть — роутер M7000 не найден");
@@ -196,8 +213,12 @@ public partial class App : Application
             UpdateTray(null, warning: true);
             return false;
         }
-        if (_settings.RouterMac is { } known && mac != known)
+        if (_settings.RouterMac is { } known && mac != known && !_settings.AcceptNewRouter)
+        {
+            _foreignRouter = true;
             return ShowAppIcon("Другая сеть — роутер M7000 не найден");
+        }
+        _arpMac = mac;
 
         _showAppIcon = false;
         return true;
@@ -211,11 +232,31 @@ public partial class App : Application
         return false;
     }
 
+    /// <summary>Из окна настроек. recheck — сменился пароль, остаток или лимит: проверить у роутера сразу, даже на паузе.</summary>
+    void OnSettingsSaved(bool recheck)
+    {
+        if (!recheck && !_loginRejected) return;
+        _pausedUntil = default;
+        _loginRejected = false;
+        // Новый остаток показываем сразу, но только поверх живых данных: иначе непроверенный пароль выглядел бы рабочим.
+        if (_percentLeft is not null) _percentLeft = PercentLeft;
+        if (_lastSnap is not null && !_warning && !_showAppIcon) ShowTraffic();
+        _ = PollAsync();
+    }
+
+    /// <summary>Из окна настроек: на 192.168.0.1 новый роутер, привязаться к нему.</summary>
+    void BindToNewRouter()
+    {
+        _settings.AcceptNewRouter = true;
+        Resume();
+    }
+
+    double PercentLeft => Math.Clamp(100 - _settings.UsedBytes / (_settings.LimitGb * Settings.BytesPerGb) * 100, 0, 100);
+
     void ShowTraffic()
     {
-        double limit = _settings.LimitGb * Settings.BytesPerGb;
-        double left = Math.Max(0, limit - _settings.UsedBytes);
-        double percentLeft = Math.Clamp(left / limit * 100, 0, 100);
+        double left = Math.Max(0, _settings.LimitGb * Settings.BytesPerGb - _settings.UsedBytes);
+        double percentLeft = PercentLeft;
         _status = $"Осталось {left / Settings.BytesPerGb:0.00} из {_settings.LimitGb:0.##} ГБ ({percentLeft:0.#}%)";
         UpdateTray(percentLeft);
     }
@@ -242,6 +283,14 @@ public partial class App : Application
         if (string.IsNullOrEmpty(_settings.PasswordProtected) || _loginRejected) return;
         try
         {
+            if (DateTime.Now < _pausedUntil)
+            {
+                // Своя сессия выкинула бы пользователя из админки. Конверт гасим сразу, запрос — после паузы.
+                if (_markAfterPause.Add(index) && _lastSnap is { UnreadSms: > 0 } snap)
+                    _lastSnap = snap with { UnreadSms = snap.UnreadSms - 1 };
+                UpdateTray(_percentLeft, _warning);
+                return;
+            }
             if (!await IsOurRouterAsync()) return; // чужой роутер с тем же адресом — не логинимся
             await Task.Run(() => RouterClient.MarkReadAsync(_settings.Password, index));
             await PollAsync(); // обновить конверт в трее
@@ -257,6 +306,18 @@ public partial class App : Application
     void UpdateTray(double? percentLeft, bool warning = false)
     {
         if (_tray is null) return;
+        if (percentLeft is not null) _percentLeft = percentLeft;
+        _warning = warning;
+        // Проводник иногда отвергает обновление значка («UpdateToolTip failed»). Это не повод ронять приложение:
+        // следующий опрос нарисует заново.
+        try { DrawTray(_tray, percentLeft, warning); }
+        catch (InvalidOperationException) { }
+        catch (Exception ex) { Settings.LogCrash(ex); }
+        _settingsWindow?.Refresh(_status, _percentLeft, _warning, _lastSnap, _foreignRouter);
+    }
+
+    void DrawTray(TaskbarIcon tray, double? percentLeft, bool warning)
+    {
         var old = _currentIcon;
         // warning — стандартный жёлтый треугольник Windows (SIID_WARNING), нужного для трея размера.
         // Нет сети или чужая сеть — обычная иконка приложения: это не ошибка, просто роутера рядом нет.
@@ -267,14 +328,10 @@ public partial class App : Application
             : TrayIconRenderer.Render(percentLeft,
                 TrayIconRenderer.ChooseBadge(_lastSnap?.BatteryPercent, _lastSnap?.UnreadSms ?? 0),
                 _lastSnap?.BatteryPercent ?? 0, _lastSnap?.Charging ?? false, paused: DateTime.Now < _pausedUntil);
-        _tray.Icon = _currentIcon;
-        old?.Dispose();
+        try { tray.Icon = _currentIcon; }
+        finally { old?.Dispose(); }
         string tip = DateTime.Now < _pausedUntil ? $"{_status}\nОпрос приостановлен до {_pausedUntil:HH:mm}" : _status;
-        _tray.ToolTipText = tip.Length > 120 ? tip[..120] : tip;
-
-        if (percentLeft is not null) _percentLeft = percentLeft;
-        _warning = warning;
-        _settingsWindow?.Refresh(_status, _percentLeft, _warning, _lastSnap);
+        tray.ToolTipText = tip.Length > 120 ? tip[..120] : tip;
     }
 
     void Pause(int minutes)
@@ -294,8 +351,8 @@ public partial class App : Application
     void OpenSettings()
     {
         if (_settingsWindow is not null) { _settingsWindow.Activate(); return; }
-        _settingsWindow = new SettingsWindow(_settings, () => { _loginRejected = false; ShowTraffic(); _ = PollAsync(); });
-        _settingsWindow.Refresh(_status, _percentLeft, _warning, _lastSnap);
+        _settingsWindow = new SettingsWindow(_settings, OnSettingsSaved, BindToNewRouter);
+        _settingsWindow.Refresh(_status, _percentLeft, _warning, _lastSnap, _foreignRouter);
         _settingsWindow.Closed += (_, _) => _settingsWindow = null;
         _settingsWindow.Activate();
     }
@@ -336,7 +393,22 @@ public partial class App : Application
         Debug.Assert(RouterClient.NormalizeMac("3c:6a:d2:24:dc:a0") == "3C6AD224DCA0");
         Debug.Assert(RouterClient.NormalizeMac("3C-6A-D2-24-DC-A0") == RouterClient.NormalizeMac("3C:6A:D2:24:DC:A0"));
         Debug.Assert(RouterClient.IsNetworkError(new HttpRequestException("x", new System.Net.Sockets.SocketException(10051))));
-        Debug.Assert(!RouterClient.IsNetworkError(new LoginRejectedException()));
+        Debug.Assert(!RouterClient.IsNetworkError(new LoginRejectedException(1)));
+        Debug.Assert(!RouterClient.IsNetworkError(new IOException("settings.ini")));  // запись файла — не сеть
+
+        using (var json = System.Text.Json.JsonDocument.Parse("""{"n":5,"s":"-94","z":null,"t":"x"}"""))
+        {
+            var j = json.RootElement;
+            Debug.Assert(RouterClient.Int(j, "n") == 5 && RouterClient.Num(j, "s") == -94);
+            Debug.Assert(RouterClient.Num(j, "z") is null && RouterClient.Num(j, "t") is null && RouterClient.Num(j, "нет") is null);
+            Debug.Assert(RouterClient.Int(default, "n") is null);
+        }
+
+        Debug.Assert(Settings.ParseNumber("25,5") == 25.5 && Settings.ParseNumber("25.5") == 25.5);
+        Debug.Assert(Settings.ParseNumber("5 000 000") == 5000000 && Settings.ParseNumber("") is null);
+        var ini = new Settings { LimitGb = 25 };
+        ini.Apply(["LimitGb=30,5", "RouterMac=3c:6a:d2:24:dc:a0", "UsedBytes=100", "LastRouterTotal="]);
+        Debug.Assert(ini is { LimitGb: 30.5, RouterMac: "3C6AD224DCA0", UsedBytes: 100, LastRouterTotal: null });
         Debug.Assert(RouterClient.SameSubnet(System.Net.IPAddress.Parse("192.168.0.153"), 24, System.Net.IPAddress.Parse("192.168.0.1")));
         Debug.Assert(!RouterClient.SameSubnet(System.Net.IPAddress.Parse("192.168.1.20"), 24, System.Net.IPAddress.Parse("192.168.0.1")));
         Debug.Assert(RouterClient.SameSubnet(System.Net.IPAddress.Parse("192.168.1.20"), 16, System.Net.IPAddress.Parse("192.168.0.1")));

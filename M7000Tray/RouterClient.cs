@@ -12,10 +12,11 @@ public record Sms(string From, string ReceivedTime, string Content, int Index = 
 /// <summary>RouterTotalBytes — счётчик роутера за его расчётный период (обнуляется в день оплаты).</summary>
 public record RouterSnapshot(double RouterTotalBytes, string? SimNumber, IReadOnlyList<Sms> LatestSms,
     int? BatteryPercent, bool Charging, int? SignalLevel, bool Roaming, bool Lte,
-    double? Rsrp, double? Rsrq, double? Snr, int UnreadSms, string? RouterMac);
+    double? Rsrp, double? Rsrq, double? Snr, int UnreadSms);
 
-/// <summary>Роутер отклонил пароль. Повторять нельзя: после 10 неудач вход блокируется на 2 часа.</summary>
-public sealed class LoginRejectedException() : Exception("Роутер отклонил пароль");
+/// <summary>Роутер отказал во входе. Повторять нельзя: после 10 неудач вход блокируется на 2 часа. Result 1 — неверный пароль.</summary>
+public sealed class LoginRejectedException(int result) : Exception(
+    result == 1 ? "Роутер отклонил пароль" : $"Роутер не пустил в админку (код {result})");
 
 /// <summary>Ответ роутера не разобрался как JSON — обычно расшифровался в мусор. Помогает новая сессия.</summary>
 public sealed class BadResponseException(string message) : Exception(message);
@@ -46,10 +47,10 @@ public static partial class RouterClient
         {
             if (!await router.Handshake()) throw new Exception("Роутер не ответил на handshake");
             if (!await router.Login(password))
-                // Неверный пароль — только result 1. Остальное (мусор вместо ответа, другой код) — сбой: повторим в новой сессии.
-                throw router.LastLoginResult == 1
-                    ? new LoginRejectedException()
-                    : new BadResponseException($"Роутер не принял вход (result {router.LastLoginResult?.ToString() ?? "не разобран"})");
+                // Любой код ответа — это отказ: останавливаемся, чтобы не сжечь попытки. Повторяем только неразобранный ответ.
+                throw router.LastLoginResult is { } code
+                    ? new LoginRejectedException(code)
+                    : new BadResponseException("Не удалось прочитать ответ роутера на вход");
             return (http, router);
         }
         catch { http.Dispose(); throw; }
@@ -94,33 +95,53 @@ public static partial class RouterClient
                 m.GetProperty("from").GetString() ?? "",
                 m.GetProperty("receivedTime").GetString() ?? "",
                 m.GetProperty("content").GetString() ?? "",
-                m.TryGetProperty("index", out var ix) && ix.TryGetInt32(out var iv) ? iv : -1)).ToList()
+                Int(m, "index") ?? -1)).ToList()
             : [];
 
         string? sim = status.RootElement.TryGetProperty("deviceInfo", out var di) && di.TryGetProperty("simNumber", out var sn) ? sn.GetString() : null;
 
         var root = status.RootElement;
         // battery.voltage у M7000 — это процент заряда 0–100, а не вольты.
-        int? battery = root.TryGetProperty("battery", out var bat) && bat.TryGetProperty("voltage", out var v) && v.TryGetInt32(out var pct) ? pct : null;
-        bool charging = bat.ValueKind == JsonValueKind.Object && bat.TryGetProperty("charging", out var ch) && ch.ValueKind == JsonValueKind.True;
+        // connected: false — батарею вынули, роутер питается от USB: процента нет, а не 0%.
+        root.TryGetProperty("battery", out var bat);
+        int? battery = IsTrue(bat, "connected") ?? true ? Int(bat, "voltage") : null;
+        bool charging = IsTrue(bat, "charging") ?? false;
 
         var wan = root.GetProperty("wan");
         // networkType 0 — нет сети (login.min.js: noSevrice: 0). Тогда уровень сигнала не показываем.
-        int networkType = wan.TryGetProperty("networkType", out var nt) && nt.TryGetInt32(out var ntv) ? ntv : 0;
-        bool hasNetwork = networkType != 0;
-        int? signal = hasNetwork && wan.TryGetProperty("signalStrength", out var ss) && ss.TryGetInt32(out var sv) ? sv : null;
-        bool roaming = wan.TryGetProperty("roaming", out var rm) && rm.TryGetInt32(out var rv) && rv != 0;
+        int networkType = Int(wan, "networkType") ?? 0;
+        int? signal = networkType != 0 ? Int(wan, "signalStrength") : null;
+        bool roaming = (Int(wan, "roaming") ?? 0) != 0;
 
         bool lte = networkType == 3; // login.min.js: lte: 3
 
-        double? Num(string name) => wan.TryGetProperty(name, out var e) && e.TryGetDouble(out var d) ? d : null;
         // ponytail: snr приходит как 40/80 — считаем, что это десятые доли dB (в прошивке масштаб не нашли). Сверить с админкой.
-        double? snr = Num("snr") / 10;
+        double? snr = Num(wan, "snr") / 10;
 
-        return new RouterSnapshot(used, sim, list, battery, charging, signal, roaming, lte, Num("rsrp"), Num("rsrq"), snr,
-            root.TryGetProperty("message", out var msg) && msg.TryGetProperty("unreadMessages", out var um) && um.TryGetInt32(out var u) ? u : 0,
-            di.ValueKind == JsonValueKind.Object && di.TryGetProperty("mac", out var mac) && mac.GetString() is { } m ? NormalizeMac(m) : null);
+        root.TryGetProperty("message", out var msg);
+        return new RouterSnapshot(used, sim, list, battery, charging, signal, roaming, lte,
+            Num(wan, "rsrp"), Num(wan, "rsrq"), snr, Int(msg, "unreadMessages") ?? 0);
     }
+
+    // JsonElement.TryGetInt32/TryGetDouble на null и строке бросают исключение, а не возвращают false.
+    // Числа роутер местами шлёт строками ("txSpeed": "4105") — принимаем и такие.
+    internal static double? Num(JsonElement parent, string name)
+    {
+        if (parent.ValueKind != JsonValueKind.Object || !parent.TryGetProperty(name, out var e)) return null;
+        return e.ValueKind switch
+        {
+            JsonValueKind.Number => e.GetDouble(),
+            JsonValueKind.String when double.TryParse(e.GetString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var d) => d,
+            _ => null,
+        };
+    }
+
+    internal static int? Int(JsonElement parent, string name) => Num(parent, name) is { } d && Math.Abs(d) <= int.MaxValue ? (int)d : null;
+
+    static bool? IsTrue(JsonElement parent, string name) =>
+        parent.ValueKind == JsonValueKind.Object && parent.TryGetProperty(name, out var e)
+            ? e.ValueKind switch { JsonValueKind.True => true, JsonValueKind.False => false, _ => null }
+            : null;
 
     /// <summary>"3C:6A:D2:24:DC:A0" / "3c-6a-..." → "3C6AD224DCA0".</summary>
     public static string NormalizeMac(string mac) => new string(mac.Where(Uri.IsHexDigit).ToArray()).ToUpperInvariant();
@@ -170,11 +191,12 @@ public static partial class RouterClient
         return (A(a) & mask) == (A(b) & mask);
     }
 
-    /// <summary>Сетевой сбой (нет сети, обрыв, таймаут) — не баг приложения, в crash.log не пишем.</summary>
+    /// <summary>Сетевой сбой (нет сети, обрыв, таймаут) — не баг приложения, в crash.log не пишем.
+    /// Голый IOException сюда не входит: это может быть запись settings.ini. Сетевой обёрнут вокруг SocketException.</summary>
     public static bool IsNetworkError(Exception ex)
     {
         for (var e = ex; e is not null; e = e.InnerException)
-            if (e is SocketException or HttpRequestException or TaskCanceledException or TimeoutException or IOException) return true;
+            if (e is SocketException or HttpRequestException or TaskCanceledException or TimeoutException) return true;
         return false;
     }
 

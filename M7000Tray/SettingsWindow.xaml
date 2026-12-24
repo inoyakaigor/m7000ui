@@ -8,8 +8,9 @@
 		<MicaBackdrop />
 	</Window.SystemBackdrop>
 
+	<ScrollViewer>
 	<StackPanel Padding="20" Spacing="14">
-		<Grid>
+		<Grid x:Name="RouterHeader" Visibility="Collapsed">
 			<Grid.ColumnDefinitions>
 				<ColumnDefinition Width="Auto" />
 				<ColumnDefinition Width="*" />
@@ -20,7 +21,7 @@
 				x:Name="BatteryLevel"
 				Grid.Column="0"
 				VerticalAlignment="Bottom"
-				FontFamily="Segoe Fluent Icons"
+				FontFamily="{StaticResource SymbolThemeFontFamily}"
 				FontSize="50px"
 				Glyph="&#xE860;" />
 
@@ -32,14 +33,14 @@
 				<FontIcon
 					x:Name="SignalStatus"
 					VerticalAlignment="Bottom"
-					FontFamily="Segoe Fluent Icons"
+					FontFamily="{StaticResource SymbolThemeFontFamily}"
 					FontSize="50px"
 					Glyph="&#xE86E;" />
 				<FontIcon
 					x:Name="RoamingIcon"
 					HorizontalAlignment="Right"
 					VerticalAlignment="Bottom"
-					FontFamily="Segoe Fluent Icons"
+					FontFamily="{StaticResource SymbolThemeFontFamily}"
 					FontSize="25px"
 					Foreground="#D2B001"
 					Glyph="&#xE878;" />
@@ -47,7 +48,7 @@
 					x:Name="NetworkIcon"
 					HorizontalAlignment="Left"
 					VerticalAlignment="Top"
-					FontFamily="Segoe Fluent Icons"
+					FontFamily="{StaticResource SymbolThemeFontFamily}"
 					FontSize="50px"
 					Glyph="&#xE886;" />
 			</Grid>
@@ -60,8 +61,14 @@
 			<ProgressBar
 				x:Name="StatusBar"
 				Width="Auto"
-				Foreground="#00bfff"
-				Value="81" />
+				Foreground="#00bfff" />
+			<HyperlinkButton
+				x:Name="NewRouterButton"
+				Padding="0,4"
+				Click="NewRouter_Click"
+				Content="Это мой новый роутер — привязаться"
+				ToolTipService.ToolTip="Приложение войдёт на роутер в этой сети с сохранённым паролем"
+				Visibility="Collapsed" />
 			<TextBlock
 				x:Name="SimText"
 				Margin="0,20"
@@ -88,7 +95,7 @@
 				ToolTipService.ToolTip="Показать пароль"
 				Unchecked="Reveal_Toggled">
 				<FontIcon
-					FontFamily="Segoe Fluent Icons"
+					FontFamily="{StaticResource SymbolThemeFontFamily}"
 					FontSize="16"
 					Glyph="&#xE7B3;" />
 			</ToggleButton>
@@ -175,4 +182,5 @@
 
 		</Grid>
 	</StackPanel>
+	</ScrollViewer>
 </Window>
